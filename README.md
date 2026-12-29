@@ -25,3 +25,7 @@
 ## На чём работает
 
 Речь распознаёт [GigaAM v4](https://huggingface.co/ai-sage/GigaAM-v4) от Сбера (лицензия MIT) в [сборке ONNX](https://huggingface.co/istupakov/gigaam-v4-onnx) через [onnx-asr](https://github.com/istupakov/onnx-asr). Окна сделаны на [Qt for Python](https://doc.qt.io/qtforpython-6/) (LGPL).
+
+## Код
+
+Исходники лежат в папке [src](src): `jarvis` это сама программа на Python 3.12 и PySide6, `installer` собирает установщик.
