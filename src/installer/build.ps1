@@ -33,6 +33,10 @@ $version = Get-Constant VERSION
 if (-not $Test) {
     $hub = "$root\..\github"
     New-Item -ItemType Directory -Force $hub | Out-Null
+    if (Test-Path "$hub\src\jarvis") { Remove-Item "$hub\src\jarvis" -Recurse -Force }   # чтобы удалённые файлы не оставались
+    Copy-Tree "$src\app\jarvis" "$hub\src\jarvis"
+    Copy-Tree $root "$hub\src\installer" $obj
+    Copy-Item "$src\app\Jarvis.pyw" "$hub\src"
     Copy-Tree "$src\app\jarvis" "$obj\update"
     if (Test-Path "$hub\update.zip") { Remove-Item "$hub\update.zip" }
     [IO.Compression.ZipFile]::CreateFromDirectory("$obj\update", (Join-Path (Resolve-Path $hub) 'update.zip'), 'Optimal', $false)
