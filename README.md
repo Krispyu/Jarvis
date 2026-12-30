@@ -7,6 +7,7 @@
 - Хорошо понимает русский, в том числе вперемешку с английским, и сам ставит знаки препинания
 - Распознаёт речь прямо на твоём компьютере: голос никуда не отправляется
 - Работает на обычном процессоре, видеокарта NVIDIA не нужна
+- Вместо GigaAM можно выбрать Whisper: он докачивается в настройках, 510 МБ
 - Словарь для ников и названий: «дедлок» станет «Deadlock»
 - Семь пиксельных героев, которые слушают вместе с тобой
 
@@ -25,6 +26,8 @@
 ## На чём работает
 
 Речь распознаёт [GigaAM v4](https://huggingface.co/ai-sage/GigaAM-v4) от Сбера (лицензия MIT) в [сборке ONNX](https://huggingface.co/istupakov/gigaam-v4-onnx) через [onnx-asr](https://github.com/istupakov/onnx-asr). Окна сделаны на [Qt for Python](https://doc.qt.io/qtforpython-6/) (LGPL).
+
+По желанию: [Whisper small](https://huggingface.co/Systran/faster-whisper-small) (MIT) через [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
 
 ## Код
 

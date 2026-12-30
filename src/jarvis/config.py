@@ -4,6 +4,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,7 +50,6 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
 
 
 def save_config(cfg: Config, path: Path = CONFIG_PATH) -> None:
-    path.write_text(
-        json.dumps(dataclasses.asdict(cfg), ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    fresh = path.with_suffix(".new")   # подменяем целиком: если комп выключится посреди записи, старые настройки целы
+    fresh.write_text(json.dumps(dataclasses.asdict(cfg), ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(fresh, path)

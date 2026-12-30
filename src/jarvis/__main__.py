@@ -123,7 +123,7 @@ class JarvisApp(QObject):
         elif not mic_ok:
             self._notify("Жду микрофон. Подключусь автоматически.")
         else:
-            slow = " Видеокарта не подошла, поэтому распознаю медленнее." if device == "cpu" else ""
+            slow = " Whisper работает на процессоре, поэтому медленнее." if device == "cpu" else ""
             self.tray.showMessage("Jarvis готов", f"Зажми «{vk_name(self.cfg.hotkey_vk)}» и говори.{slow}", self.tray.icon(), 3000)
         self._update_status()
 
@@ -228,7 +228,12 @@ class JarvisApp(QObject):
 
     def apply_settings(self, new: Config) -> None:
         old, self.cfg = self.cfg, new
-        save_config(new)
+        try:
+            save_config(new)
+            log.info("настройки сохранены")
+        except OSError:
+            log.exception("настройки не записались")
+            self._notify(f"Не получилось записать настройки в {CONFIG_PATH}. После перезапуска они сбросятся.")
         self.bridge.cfg = new
         self.overlay.apply_config(new)
         if self.controller:
@@ -255,6 +260,8 @@ class JarvisApp(QObject):
         self.quit()
 
     def quit(self) -> None:
+        if self.settings is not None and self.settings.isVisible():
+            self.settings.close()   # сохраняет то, что в открытом окне
         self._mic_timer.stop()
         if self.hook:
             self.hook.stop()

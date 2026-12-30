@@ -9,13 +9,13 @@ from collections.abc import Callable
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton,
-                               QStackedWidget, QVBoxLayout, QWidget)
+                               QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 from . import update
 from .config import Config
 from .hotkey import vk_name
 from .mascot import MASCOT_NAMES
-from .paths import GIGAAM, MODELS
+from .paths import GIGAAM
 from .scene import Stage
 from .theme import pixel_font
 from .tray import make_icon
@@ -71,6 +71,7 @@ QPushButton:focus { border-color: #FFD9A0; }
 QPushButton#primary { background: #FFD9A0; color: #17122E; border-color: #FFD9A0; font-weight: 600; }
 QPushButton#primary:hover { background: #FFE8C6; }
 QPushButton#primary:focus { border-color: #FFFFFF; }
+QScrollArea, QScrollArea > QWidget > QWidget#page { background: transparent; border: none; }
 QScrollBar:vertical { background: transparent; width: 8px; }
 QScrollBar::handle:vertical { background: #4A3D7E; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: none; height: 0; }
@@ -94,7 +95,7 @@ def _setting(title: str, control: QWidget, hint: str = "") -> QVBoxLayout:
 
 def _page(*rows: QWidget | QLayout, stretch_last: bool = False) -> QWidget:
     """Страница: настройки сверху вниз через тонкую линию."""
-    page = QWidget()
+    page = QWidget(objectName="page")
     lay = QVBoxLayout(page)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(16)
@@ -164,6 +165,46 @@ class UpdateRow(QWidget):
         self.finished.emit(*result)
 
 
+class WhisperRow(QWidget):
+    """Кнопка, которая докачивает Whisper: в установщике для друзей его нет."""
+
+    progress = Signal(int)
+    finished = Signal(bool)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._note = _hint(f"Whisper нужно один раз скачать, это {update.WHISPER_MB} МБ. "
+                           "Он работает медленнее GigaAM и в русском чаще ошибается.")
+        self._button = QPushButton("Скачать", autoDefault=False)
+        self._button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._button.clicked.connect(self._click)
+        self.progress.connect(lambda p: self._note.setText(
+            f"Скачиваю Whisper: {p}%. Не закрывай Jarvis." if p < 100 else "Распаковываю…"))
+        self.finished.connect(self._done)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(16)
+        row.addWidget(self._note, 1)
+        row.addWidget(self._button, 0, Qt.AlignmentFlag.AlignVCenter)
+
+    def _click(self) -> None:
+        self._button.setEnabled(False)
+        self._note.setText("Начинаю скачивать…")
+        threading.Thread(target=self._work, name="whisper", daemon=True).start()
+
+    def _work(self) -> None:
+        try:
+            update.fetch_whisper(self.progress.emit)
+        except Exception:
+            log.exception("Whisper не скачался")
+        self.finished.emit(update.has_whisper())
+
+    def _done(self, ok: bool) -> None:
+        self._button.setEnabled(True)
+        if not ok:
+            self._note.setText("Не получилось скачать. Проверь интернет и место на диске и попробуй ещё раз.")
+
+
 class SettingsDialog(QDialog):
     captured = Signal(int)
 
@@ -177,8 +218,10 @@ class SettingsDialog(QDialog):
         self.setWindowTitle("Jarvis")
         self.setWindowIcon(make_icon())
         self.setStyleSheet(STYLE)
-        self.resize(960, 700)
-        self.setMinimumSize(900, 680)
+        # На ноутбуках с масштабом 125–150% места мало: окно ужимается, страницы прокручиваются, кнопки видны всегда.
+        screen = self.screen().availableGeometry()
+        self.setMinimumSize(min(900, screen.width()), min(480, screen.height() - 40))
+        self.resize(min(960, screen.width()), min(800, screen.height() - 40))
         self._cfg = cfg
         self._vk = cfg.hotkey_vk
         self._capture_key = capture_key
@@ -215,17 +258,25 @@ class SettingsDialog(QDialog):
         if cfg.mic_device and cfg.mic_device not in mics:
             self.mic.addItem(cfg.mic_device, cfg.mic_device)
         self.mic.setCurrentIndex(max(0, self.mic.findData(cfg.mic_device)))
-        self._both = GIGAAM.is_dir() and (MODELS / "small").is_dir()   # у друзей в сборке только GigaAM
         whisper = not GIGAAM.is_dir()
+        self._both = not whisper
         self.engine = Segmented([("GigaAM, лучше для русского", "gigaam"), ("Whisper", "whisper")],
-                                "whisper" if whisper else cfg.engine if self._both else "gigaam")
+                                "whisper" if whisper else cfg.engine if update.has_whisper() else "gigaam")
         self.language = Segmented([("Сам поймёт", "auto"), ("Русский", "ru"), ("Английский", "en")], cfg.language)
         language_box = QWidget()
         language_row = _setting("Язык для Whisper", self.language)
         language_row.setContentsMargins(0, 0, 0, 0)
         language_box.setLayout(language_row)
-        language_box.setVisible(self.engine.value() == "whisper")
-        self.engine.changed.connect(lambda engine: language_box.setVisible(engine == "whisper"))
+        download = WhisperRow()
+
+        def show_whisper(*_) -> None:
+            chosen = self.engine.value() == "whisper"
+            language_box.setVisible(chosen and update.has_whisper())
+            download.setVisible(chosen and not update.has_whisper())
+
+        show_whisper()
+        self.engine.changed.connect(show_whisper)
+        download.finished.connect(show_whisper)
         engine_row = _setting("Кто распознаёт речь", self.engine,
                               "GigaAM сама ставит знаки препинания, понимает русский вместе с английским "
                               "и не занимает видеокарту.")
@@ -236,6 +287,7 @@ class SettingsDialog(QDialog):
         if self._both:
             engine_row.addSpacing(8)
             engine_row.addWidget(language_box)
+            engine_row.addWidget(download)
             rows.append(engine_box)
         elif whisper:
             rows.append(language_box)
@@ -295,7 +347,10 @@ class SettingsDialog(QDialog):
             tab.setCursor(Qt.CursorShape.PointingHandCursor)
             self._tabs.addButton(tab, i)
             tabs.addWidget(tab)
-            pages.addWidget(page)
+            scroll = QScrollArea(widgetResizable=True)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setWidget(page)
+            pages.addWidget(scroll)
         tabs.addStretch(1)
         self._tabs.idClicked.connect(pages.setCurrentIndex)
         self._tabs.button(0).setChecked(True)
@@ -335,6 +390,12 @@ class SettingsDialog(QDialog):
         super().showEvent(e)
         dark_title_bar(self)
 
+    def closeEvent(self, e) -> None:  # noqa: N802
+        """Крестик тоже сохраняет: раньше изменения молча пропадали. Отменяет только «Отмена»."""
+        if self.isVisible():
+            self._save()
+        super().closeEvent(e)
+
     def done(self, result: int) -> None:  # вызывается и при «Сохранить», и при «Отмена»/крестике
         self._cancel_capture()  # иначе следующая клавиша где угодно была бы съедена
         super().done(result)
@@ -354,12 +415,17 @@ class SettingsDialog(QDialog):
         self._vk = vk
         self._show_key()
 
+    def _engine(self) -> str:
+        if not self._both:
+            return self._cfg.engine
+        return self.engine.value() if update.has_whisper() else "gigaam"   # выбран, но ещё не скачан
+
     def _save(self) -> None:
         new = dataclasses.replace(
             self._cfg,
             hotkey_vk=self._vk,
             mic_device=self.mic.currentData(),
-            engine=self.engine.value() if self._both else self._cfg.engine,
+            engine=self._engine(),
             language=self.language.value(),
             vocabulary=self.vocabulary.value(),
             input_mode=self.mode.value(),
